@@ -80,14 +80,14 @@ const listener = async (message: MessageEvent): Promise<ServiceWorkerResponse> =
   if (isUrlRequest(message)) {
     const { checkIfUrlExists: url } = message
     try {
-      const response = await fetch(url)
+      const response = await fetch(url, { signal: AbortSignal.timeout(15_000) })
       if (response.status === 200) {
         return await extractInformation(response)
       } else {
-        return { success: false, error: 'Not 200' }
+        return { success: false, error: `Article request failed (HTTP ${response.status})` }
       }
     } catch (error: unknown) {
-      return { success: false, error: error as string }
+      return { success: false, error: String(error) }
     }
   }
   return { success: false, error: 'Fell through handler with no error raised' }

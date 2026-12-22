@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import browser from 'webextension-polyfill'
 import { PortalInjector, ArticleTarget } from './injector'
-import { useArticles, useDomObserver } from './ArticleContext'
+import { useArticles } from './ArticleContext'
 import { StorageKeys } from '../constants'
 import { getTapToPreviewEnabled } from '../settings'
 
@@ -46,8 +46,7 @@ export const App: React.FC = () => {
   const [actionTargets, setActionTargets] = useState<ArticleTarget[]>([])
   const [tapToPreviewEnabled, setTapToPreviewEnabled] = useState(false)
   const isClickingTracker = useRef(false)
-  const { articles } = useArticles()
-  const { pauseDomObserver } = useDomObserver()
+  const articles = useArticles()
 
   const updateHoverTarget = useCallback((target: ArticleTarget | null) => {
     hoverTargetRef.current = target
@@ -86,7 +85,6 @@ export const App: React.FC = () => {
       }
 
       if (event.type === 'mouseenter' || event.type === 'focusin') {
-        pauseDomObserver()
         updateHoverTarget(target)
       }
 
@@ -101,7 +99,7 @@ export const App: React.FC = () => {
         }
       }
     },
-    [pauseDomObserver, updateHoverTarget],
+    [updateHoverTarget],
   )
 
   const tapPreviewListener = useCallback(
@@ -120,10 +118,9 @@ export const App: React.FC = () => {
 
       event.preventDefault()
       event.stopPropagation()
-      pauseDomObserver()
       updateHoverTarget(target)
     },
-    [pauseDomObserver, tapToPreviewEnabled, updateHoverTarget],
+    [tapToPreviewEnabled, updateHoverTarget],
   )
 
   useEffect(() => {

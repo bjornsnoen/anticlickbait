@@ -1,48 +1,17 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
-type ArticleContextType = {
-  articles: HTMLElement[]
-  pauseDomObserver: () => void
-  resumeDomObserver: () => void
-}
-
-const ArticleContext = React.createContext<ArticleContextType>({
-  articles: [],
-  pauseDomObserver: () => {
-    return
-  },
-  resumeDomObserver: () => {
-    return
-  },
-})
+const ArticleContext = React.createContext<HTMLElement[]>([])
 
 export const articleSelectors = [
   'track-element[data-testid="Teaser-main-ssr"] > article',
+  'track-element[data-testid="Teaser-main-csr"] > article',
   'track-element[data-track-element-type="Teaser"][data-track-target-category="Article"] > article',
   'track-element[data-track-target-type="ArticleReference"][data-track-target-category="Article"] > article',
   '[data-test-tag^="teaser-large:link"]',
   '.article',
 ] as const
 
-const observerRootSelectors = ['main#application > section.content > section.feed#feed', '#feed', '#application']
-
-const isAddendumNode = (node: Node | null): node is HTMLElement => {
-  return (
-    node instanceof HTMLElement &&
-    (node.classList.contains('article-addendum') ||
-      node.dataset.anticlickbaitAddendum !== undefined)
-  )
-}
-
-const didJustAffectAddendum = (mutations: MutationRecord[]): boolean => {
-  if (mutations.length === 1 && mutations[0].removedNodes.length === 1) {
-    return isAddendumNode(mutations[0].removedNodes[0])
-  }
-  if (mutations.length === 1 && mutations[0].addedNodes.length === 1) {
-    return isAddendumNode(mutations[0].addedNodes[0])
-  }
-  return false
-}
+const addendumHost = '[data-anticlickbait-host]'
 
 const extractArticlesFromDom = (): HTMLElement[] => {
   const elementArray: HTMLElement[] = articleSelectors.flatMap((selector) =>
@@ -54,59 +23,34 @@ const extractArticlesFromDom = (): HTMLElement[] => {
   return filtered
 }
 
-const getObserverRoot = (): HTMLElement => {
-  for (const selector of observerRootSelectors) {
-    const element = document.querySelector(selector)
-    if (element instanceof HTMLElement) return element
-  }
-
-  return (document.body ?? document.documentElement) as HTMLElement
-}
-
 export const ArticleProvider: React.FC<React.PropsWithChildren> = ({ children }) => {
   const [articles, setArticles] = useState<HTMLElement[]>(extractArticlesFromDom)
-  const mainElementRef = useRef<HTMLElement>(getObserverRoot())
-  const [observer] = useState<MutationObserver>(() => {
-    const observer = new MutationObserver((mutations) => {
-      if (didJustAffectAddendum(mutations)) return
-      setArticles(extractArticlesFromDom())
-    })
-    return observer
-  })
-
-  const pauseDomObserver = useCallback(() => {
-    observer.disconnect()
-  }, [observer])
-
-  const resumeDomObserver = useCallback(() => {
-    mainElementRef.current = getObserverRoot()
-    observer.observe(mainElementRef.current, {
-      childList: true,
-      subtree: true,
-    })
-  }, [observer])
 
   useEffect(() => {
-    resumeDomObserver()
+    const observer = new MutationObserver((mutations) => {
+      const feedChanged = mutations.some(({ target, addedNodes, removedNodes }) => {
+        if (target instanceof Element && target.closest(addendumHost)) return false
 
-    return () => {
-      pauseDomObserver()
-    }
+        return [...addedNodes, ...removedNodes].some(
+          (node) => node instanceof Element && !node.matches(addendumHost),
+        )
+      })
+      if (!feedChanged) return
+
+      const nextArticles = extractArticlesFromDom()
+      setArticles((previous) =>
+        previous.length === nextArticles.length &&
+        previous.every((article, index) => article === nextArticles[index])
+          ? previous
+          : nextArticles,
+      )
+    })
+    // Observe outside the feed so replacing the feed itself is detected.
+    observer.observe(document.body, { childList: true, subtree: true })
+    return () => observer.disconnect()
   }, [])
 
-  return (
-    <ArticleContext.Provider value={{ articles, pauseDomObserver, resumeDomObserver }}>
-      {children}
-    </ArticleContext.Provider>
-  )
+  return <ArticleContext.Provider value={articles}>{children}</ArticleContext.Provider>
 }
 
-export const useArticles = (): ArticleContextType => React.useContext(ArticleContext)
-
-export const useDomObserver = (): Pick<
-  ArticleContextType,
-  'pauseDomObserver' | 'resumeDomObserver'
-> => {
-  const { pauseDomObserver, resumeDomObserver } = useArticles()
-  return { pauseDomObserver, resumeDomObserver }
-}
+export const useArticles = (): HTMLElement[] => React.useContext(ArticleContext)

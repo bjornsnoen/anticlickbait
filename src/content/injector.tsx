@@ -1,20 +1,19 @@
 import { QueryFunction, useQuery } from '@tanstack/react-query'
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import ReactDOM from 'react-dom'
 import { ServiceWorkerResponse, SuccessMessage } from '../types'
 import browser from 'webextension-polyfill'
-import { useDomObserver } from './ArticleContext'
 
 const fetchArticle: QueryFunction<SuccessMessage> = async ({
   queryKey,
 }): Promise<SuccessMessage> => {
   const articleUrl = queryKey[0] as URL
-  const response = await new Promise<ServiceWorkerResponse>((resolve) => {
-    browser.runtime
-      .sendMessage({ type: 'clickbait', checkIfUrlExists: articleUrl.toString() })
-      .then(resolve)
+  const response: ServiceWorkerResponse | undefined = await browser.runtime.sendMessage({
+    type: 'clickbait',
+    checkIfUrlExists: articleUrl.toString(),
   })
 
+  if (!response) throw new Error('No preview response from the extension background')
   if (!response.success) {
     throw new Error(response.error)
   }
@@ -25,16 +24,8 @@ const ArticleAddendumWrapper: React.FC<{ articleUrl: URL }> = ({ articleUrl }) =
   const { isLoading, isError, data } = useQuery<SuccessMessage>([articleUrl], fetchArticle, {
     staleTime: 1000 * 60 * 60,
     refetchOnWindowFocus: false,
+    onError: (error) => console.warn('[anticlickbait] Article preview failed', error),
   })
-
-  const { resumeDomObserver } = useDomObserver()
-
-  // Unpause the DOM observer when the component is unmounted
-  useEffect(() => {
-    return () => {
-      resumeDomObserver()
-    }
-  }, [resumeDomObserver])
 
   if (isLoading) return null
   if (isError) return null
@@ -64,7 +55,10 @@ const getArticleTitleHost = (article: HTMLElement): HTMLElement | null => {
   host.className = 'article-addendum-host'
   article.appendChild(host)
 
-  const titleBottom = titleContainer.offsetTop + titleContainer.offsetHeight
+  const titleBottom =
+    titleContainer.getBoundingClientRect().bottom -
+    article.getBoundingClientRect().top -
+    article.clientTop
   host.style.top = `${titleBottom}px`
   return host
 }
